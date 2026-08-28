@@ -10,7 +10,7 @@ const electron = vi.hoisted(() => ({
     isPackaged: true,
     getName: vi.fn(),
     getPath: vi.fn(),
-    getVersion: () => '3.0.0',
+    getVersion: () => '3.0.0-grl',
   },
   dialog: { showMessageBox: vi.fn() },
   updater: {
@@ -60,7 +60,7 @@ describe('app updates', () => {
     await writeFile(path.join(dir, 'auto-update.json'), 'false');
     const fetch = vi
       .fn()
-      .mockResolvedValue(Response.json({ tag_name: 'v3.1.2' }));
+      .mockResolvedValue(Response.json([{ tag_name: 'v3.1.2-grl' }]));
     vi.stubGlobal('fetch', fetch);
     updates = await createAppUpdates(vi.fn());
     await updates.checkLatest();
@@ -69,11 +69,19 @@ describe('app updates', () => {
     expect(updates.snapshot()).toMatchObject({
       autoUpdate: false,
       canUpdate: true,
-      currentVersion: '3.0.0',
-      latestVersion: '3.1.2',
+      currentVersion: '3.0.0-grl',
+      latestVersion: '3.1.2-grl',
       newerVersionAvailable: true,
     });
     expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.github.com/repos/brandonlyn/irdashies/releases?per_page=30',
+      expect.any(Object)
+    );
+    expect(updater.setFeedURL).toHaveBeenCalledWith({
+      url: `https://update.electronjs.org/brandonlyn/irdashies/win32-${process.arch}/3.0.0-grl`,
+      headers: { 'User-Agent': 'irdashies/3.0.0-grl' },
+    });
     expect(updater.checkForUpdates).not.toHaveBeenCalled();
   });
 
@@ -102,10 +110,10 @@ describe('app updates', () => {
     expect(updater.quitAndInstall).not.toHaveBeenCalled();
     updater.emit('update-available');
     expect(updates.snapshot().phase).toBe('downloading');
-    updater.emit('update-downloaded', {}, '', '3.1.2');
+    updater.emit('update-downloaded', {}, '', '3.1.2-grl');
     expect(updates.snapshot()).toMatchObject({
       phase: 'ready',
-      latestVersion: '3.1.2',
+      latestVersion: '3.1.2-grl',
       restartNotice: false,
     });
 
@@ -123,7 +131,7 @@ describe('app updates', () => {
     updates = await createAppUpdates(vi.fn());
     updater.emit('update-available');
     updates.setAutoUpdate(false);
-    updater.emit('update-downloaded', {}, '', '3.1.2');
+    updater.emit('update-downloaded', {}, '', '3.1.2-grl');
 
     expect(updates.snapshot()).toMatchObject({
       phase: 'ready',
@@ -152,7 +160,7 @@ describe('app updates', () => {
     updates.setAutoUpdate(true);
     expect(updater.checkForUpdates).toHaveBeenCalledTimes(2);
     updater.emit('update-available');
-    updater.emit('update-downloaded', {}, '', '3.1.2');
+    updater.emit('update-downloaded', {}, '', '3.1.2-grl');
 
     expect(publish).toHaveBeenLastCalledWith(
       expect.objectContaining({ phase: 'ready', restartNotice: true })
@@ -185,7 +193,7 @@ describe('app updates', () => {
       'fetch',
       vi
         .fn()
-        .mockResolvedValueOnce(Response.json({ tag_name: 'v3.1.2' }))
+        .mockResolvedValueOnce(Response.json([{ tag_name: 'v3.1.2-grl' }]))
         .mockRejectedValueOnce(new Error('Offline'))
     );
     updates = await createAppUpdates(vi.fn());
@@ -194,7 +202,7 @@ describe('app updates', () => {
 
     expect(updates.snapshot()).toMatchObject({
       checkingLatest: false,
-      latestVersion: '3.1.2',
+      latestVersion: '3.1.2-grl',
       latestCheckFailed: true,
     });
   });
@@ -206,23 +214,65 @@ describe('app updates', () => {
       vi
         .fn()
         .mockReturnValueOnce(response.promise)
-        .mockResolvedValueOnce(Response.json({ tag_name: 'v3.1.0' }))
+        .mockResolvedValueOnce(Response.json([{ tag_name: 'v3.1.0-grl' }]))
     );
     updates = await createAppUpdates(vi.fn());
 
     const lookup = updates.checkLatest();
     updater.emit('update-available');
-    updater.emit('update-downloaded', {}, '', '3.2.0');
-    response.resolve(Response.json({ tag_name: 'v3.1.0' }));
+    updater.emit('update-downloaded', {}, '', '3.2.0-grl');
+    response.resolve(Response.json([{ tag_name: 'v3.1.0-grl' }]));
     await lookup;
 
     expect(updates.snapshot()).toMatchObject({
       checkingLatest: false,
-      latestVersion: '3.2.0',
+      latestVersion: '3.2.0-grl',
       phase: 'ready',
     });
     await updates.checkLatest();
-    expect(updates.snapshot().latestVersion).toBe('3.2.0');
+    expect(updates.snapshot().latestVersion).toBe('3.2.0-grl');
+  });
+
+  it('considers only non-draft -grl releases when checking for updates', async () => {
+    await writeFile(path.join(dir, 'auto-update.json'), 'false');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json([
+            { tag_name: 'v3.3.0-grl', draft: true },
+            { tag_name: 'v3.2.0' },
+            { tag_name: 'v3.2.0-beta.1' },
+            { tag_name: 'v3.1.1-grl', prerelease: true },
+            { tag_name: 'v3.1.2-grl', prerelease: true },
+          ])
+        )
+    );
+    updates = await createAppUpdates(vi.fn());
+    await updates.checkLatest();
+
+    expect(updates.snapshot()).toMatchObject({
+      latestVersion: '3.1.2-grl',
+      newerVersionAvailable: true,
+      latestCheckFailed: false,
+    });
+  });
+
+  it('ignores non-grl releases emitted by the native updater', async () => {
+    updates = await createAppUpdates(vi.fn());
+    updater.emit('update-available');
+    updater.emit('update-downloaded', {}, '', '3.1.1');
+
+    expect(updates.snapshot()).toMatchObject({
+      phase: 'no-update',
+      latestVersion: null,
+      restartNotice: false,
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      '[Updates] Ignoring downloaded non-GRL release',
+      '3.1.1'
+    );
   });
 
   it('keeps side-by-side builds off the production update feed', async () => {

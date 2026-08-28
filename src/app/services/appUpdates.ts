@@ -6,7 +6,16 @@ import { compareVersions, normalizeVersion } from '../releaseNotes/version';
 import { openAppUpdatePreference } from '../storage/appUpdatePreference';
 
 const UPDATE_INTERVAL = 10 * 60 * 1000;
-const REPOSITORY = 'tariknz/irdashies';
+const REPOSITORY = 'brandonlyn/irdashies';
+const GRL_SUFFIX = /-grl(?=\+|$)/i;
+
+const normalizeGrlVersion = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !GRL_SUFFIX.test(value)) {
+    return null;
+  }
+  const base = normalizeVersion(value);
+  return base ? `${base}-grl` : null;
+};
 
 const newerVersion = (version: string, otherVersion: string | null): string =>
   otherVersion && compareVersions(otherVersion, version) > 0
@@ -15,7 +24,7 @@ const newerVersion = (version: string, otherVersion: string | null): string =>
 
 async function fetchLatestVersion(): Promise<string> {
   const response = await fetch(
-    `https://api.github.com/repos/${REPOSITORY}/releases/latest`,
+    `https://api.github.com/repos/${REPOSITORY}/releases?per_page=30`,
     {
       headers: { Accept: 'application/vnd.github+json' },
       redirect: 'error',
@@ -23,13 +32,21 @@ async function fetchLatestVersion(): Promise<string> {
     }
   );
   if (!response.ok) throw new Error('Latest release unavailable');
-  const release: unknown = await response.json();
-  const version =
-    release && typeof release === 'object' && 'tag_name' in release
-      ? normalizeVersion(release.tag_name)
-      : null;
-  if (!version) throw new Error('Invalid latest release version');
-  return version;
+  const releases: unknown = await response.json();
+  if (!Array.isArray(releases)) {
+    throw new Error('Invalid latest release version');
+  }
+  let latest: string | null = null;
+  for (const entry of releases) {
+    if (!entry || typeof entry !== 'object') continue;
+    const release = entry as Record<string, unknown>;
+    if (release.draft === true) continue;
+    const version = normalizeGrlVersion(release.tag_name);
+    if (!version) continue;
+    latest = newerVersion(version, latest);
+  }
+  if (!latest) throw new Error('Invalid latest release version');
+  return latest;
 }
 
 export async function createAppUpdates(
@@ -137,13 +154,20 @@ export async function createAppUpdates(
     });
     autoUpdater.on('update-downloaded', (_event, _notes, releaseName) => {
       const wasManual = finishCheck();
-      downloadedVersion = normalizeVersion(releaseName);
+      const version = normalizeGrlVersion(releaseName);
+      if (!version) {
+        logger.warn(
+          '[Updates] Ignoring downloaded non-GRL release',
+          releaseName
+        );
+        update({ phase: 'no-update' });
+        return;
+      }
+      downloadedVersion = version;
       update({
         phase: 'ready',
         restartNotice: !wasManual && status.autoUpdate,
-        latestVersion: downloadedVersion
-          ? newerVersion(downloadedVersion, status.latestVersion)
-          : status.latestVersion,
+        latestVersion: newerVersion(downloadedVersion, status.latestVersion),
       });
     });
     try {
