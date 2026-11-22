@@ -68,7 +68,8 @@ const sortableSettings: SortableSetting[] = [
     hasSubSetting: true,
   },
   { id: 'driverTag', label: 'Driver Tag', configKey: 'driverTag' },
-  { id: 'badge', label: 'Rating', configKey: 'badge' },
+  { id: 'badge', label: 'Driver Badge', configKey: 'badge' },
+  { id: 'grlBadge', label: 'GRL Badge', configKey: 'grlBadge' },
   {
     id: 'iratingChange',
     label: 'iRating Change',
@@ -240,7 +241,8 @@ const DisplaySettingsList = ({
                   variant="compact"
                 />
               )}
-            {setting.configKey === 'badge' &&
+            {(setting.configKey === 'badge' ||
+              setting.configKey === 'grlBadge') &&
               (configValue as { enabled: boolean }).enabled && (
                 // One line, indented like the compact sub-settings
                 // above (pl-8), since these belong to Rating rather
@@ -248,14 +250,19 @@ const DisplaySettingsList = ({
                 // overflowing a narrow settings panel.
                 <div className="mt-2 flex flex-wrap items-center gap-4 pl-8">
                   <FormatSelect
-                    label="iRacing"
+                    label={setting.configKey === 'grlBadge' ? 'GRL' : 'iRacing'}
                     value={
                       (configValue as { badgeFormat: StandingsBadgeFormat })
                         .badgeFormat
                     }
                     options={IRACING_BADGE_FORMATS}
                     renderOption={(format) => (
-                      <BadgeFormatPreview format={format} />
+                      <BadgeFormatPreview
+                        format={format}
+                        type={
+                          setting.configKey === 'grlBadge' ? 'grl' : 'driver'
+                        }
+                      />
                     )}
                     onChange={(badgeFormat) => {
                       const cv = settings.config[setting.configKey] as Record<
@@ -566,6 +573,18 @@ const StandingsSettingsPage = ({ widgetId }: { widgetId: string }) => {
                       )}
                       <SettingProp path="useLivePosition" />
                       <SettingProp path="radio.persistenceSeconds" />
+
+                      {settings.config.badge.enabled &&
+                        settings.config.grlBadge.enabled && (
+                          <SettingToggleRow
+                            title="Use Dynamic Badge"
+                            description="Show GRL badge in GRL sessions, Driver badge otherwise."
+                            enabled={settings.config.useDynamicBadge ?? false}
+                            onToggle={(newValue) =>
+                              handleConfigChange({ useDynamicBadge: newValue })
+                            }
+                          />
+                        )}
                     </SettingsSection>
 
                     <SettingDivider />

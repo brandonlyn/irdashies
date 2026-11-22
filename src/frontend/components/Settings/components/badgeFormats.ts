@@ -13,6 +13,10 @@ export const IRACING_BADGE_FORMATS = [
   'license-bw-rating-bw-no-license',
   'rating-bw-no-license',
   'fullrating-bw-no-license',
+  'license-only-color',
+  'license-only-bw',
+  'license-only-color-minimal',
+  'license-only-bw-minimal',
 ] as const satisfies readonly StandingsBadgeFormat[];
 
 export const RELATIVE_BADGE_FORMATS = IRACING_BADGE_FORMATS.filter(
