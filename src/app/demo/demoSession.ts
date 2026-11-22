@@ -1,4 +1,5 @@
 import type { Driver, Session } from '@irdashies/types';
+import { GRL_DEMO_DRIVERS } from './grlDemoDrivers';
 
 export const DEMO_DISPLAY_UNITS_METRIC = 1;
 
@@ -69,11 +70,16 @@ export function createDemoSession(base: Session): Session {
       Drivers: drivers.map((driver) => {
         if (driver.CarIsPaceCar) return driver;
 
+        const grlDriver =
+          GRL_DEMO_DRIVERS[(driver.CarIdx - 1) % GRL_DEMO_DRIVERS.length];
         const teamIndex = (driver.CarIdx - 1) % DEMO_TEAM_NAMES.length;
         return {
           ...driver,
+          UserName: grlDriver.name,
+          AbbrevName: grlDriver.abbrevName,
+          Initials: grlDriver.initials,
           TeamID: teamIndex + 1,
-          TeamName: DEMO_TEAM_NAMES[teamIndex],
+          TeamName: grlDriver.team || DEMO_TEAM_NAMES[teamIndex],
           CarID: P2P_DEMO_CAR_IDXS.includes(driver.CarIdx)
             ? P2P_IR18_CAR_ID
             : driver.CarID,
